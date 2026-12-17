@@ -610,15 +610,25 @@ async function checkForUpdate() {
     }
     if (expected && got < expected) throw new Error(`incomplete download ${got}/${expected}`);
     fs.writeFileSync(tmp, Buffer.concat(chunks));
-    updLog(`downloaded ${Math.round(got / 1048576)}MB, replacing`);
-    fs.renameSync(tmp, origFile);                           // 同卷 rename，原子替换
+    // portable 的 SFX stub 进程全程持有原始 exe 句柄，运行中无法直接 rename 覆盖（实测 EPERM）
+    // -> 经典自杀替换：写批处理（等所有 WittyBird.exe 退出 -> 覆盖 -> 自清理 -> 重启），本应用退出交棒
+    const bat = path.join(origDir, 'update.bat');
+    const exeName = path.basename(origFile);
+    fs.writeFileSync(bat, [
+      '@echo off',
+      ':loop',
+      `tasklist /FI "IMAGENAME eq ${exeName}" | find /I "${exeName}" >nul`,
+      'if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto loop)',
+      `copy /y "${path.basename(tmp)}" "${exeName}" >nul`,
+      `del /f /q "${path.basename(tmp)}" >nul 2>&1`,
+      'start "" "' + exeName + '"',
+      'del /f /q "' + path.basename(bat) + '" >nul 2>&1',
+    ].join('\r\n'));
     updateState = 'done';
-    updLog('replaced ok, restarting in 2s');
+    updLog('update.bat written, quitting to hand over');
     new Notification({ title: 'WittyBird 待机宠物', body: '更新完成，正在重启应用…', silent: true }).show();
-    // 延迟 2s 启动新版：等当前实例退出释放单实例锁；运行中的是 Temp 副本，原始文件可即时覆盖
-    spawn('cmd', ['/c', `timeout /t 2 /nobreak >nul & start "" "${origFile}"`],
-      { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
-    setTimeout(() => app.quit(), 800);
+    spawn('cmd', ['/c', `"${bat}"`], { detached: true, windowsHide: true, stdio: 'ignore', cwd: origDir }).unref();
+    setTimeout(() => app.quit(), 500);
   } catch (e) {
     updateState = 'idle';
     updLog('FAILED: ' + e.message);
