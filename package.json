@@ -29,7 +29,12 @@
       "artifactName": "WittyBirdv1.16.exe"
     },
     "mac": {
-      "target": "dir",
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["x64", "arm64"]
+        }
+      ],
       "icon": "build/icon.png",
       "category": "public.app-category.utilities"
     },
