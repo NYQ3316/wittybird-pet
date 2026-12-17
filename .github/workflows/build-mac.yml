@@ -9,11 +9,17 @@ jobs:
         with:
           node-version: '20'
       - run: npm install
-      - name: Build mac zip (unsigned)
-        run: npx electron-builder --mac --publish never
+      - name: Build .app dirs (ad-hoc signed via afterPack)
+        run: npx electron-builder --mac --dir --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 手工 hdiutil create 直接出 dmg（一步成型）：electron-builder 的 dmg target
+      # 需要 attach/detach 循环，在 GitHub mac runner 上 detach 长期被占导致必然失败
+      - name: Create dmg (arm64, Apple Silicon)
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac-arm64/WittyBird.app" -ov -format UDZO "dist/WittyBirdv1.17_mac_arm64.dmg"
+      - name: Create dmg (x64, Intel)
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac/WittyBird.app" -ov -format UDZO "dist/WittyBirdv1.17_mac_x64.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: WittyBird-mac
