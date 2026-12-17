@@ -1,6 +1,6 @@
 {
   "name": "wittybird-desktop-pet",
-  "version": "1.18",
+  "version": "1.18.0",
   "description": "四角色魔性待机桌面宠物",
   "main": "main.js",
   "scripts": {
@@ -26,7 +26,7 @@
       "icon": "build/icon.png"
     },
     "portable": {
-      "artifactName": "WittyBirdv${version}.exe"
+      "artifactName": "WittyBirdv1.18.exe"
     },
     "mac": {
       "target": [
