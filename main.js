@@ -388,14 +388,18 @@ async function triggerBubble(opts = {}) {
   s.timers.push(setTimeout(() => { if (!dead()) cleanupBubble(); }, showMs + LEAVE_MS));
 }
 
-// 便携版增强：首次运行在桌面创建快捷方式（指向当前 exe，图标随 exe），方便下次双击启动
-// 命名规范：应用统一叫 WittyBird（exe / 桌面图标 / mac .app 同名），包名才带版本（WittyBirdv1.xx）
-// 注意：不做开机自启（用户指定）；exe 需放在固定目录——portable 临时解压路径（Temp）不稳定则跳过
+// 便携版增强：首次运行在桌面创建快捷方式（图标随 exe），方便下次双击启动
+// portable 单文件 exe 双击时会解压到 Temp 运行，process.execPath 是临时副本；
+// electron-builder 会把【原始 exe 的真实路径】通过 PORTABLE_EXECUTABLE_FILE 环境变量传进来，
+// 快捷方式必须指向原始路径才是活链，否则下次启动路径变了就成死链
+// 注意：不做开机自启（用户指定）；原始 exe 请放在固定目录，移动后需删掉桌面快捷方式重开一次
 function ensureDesktopShortcut() {
   if (!IS_WIN) return;    // macOS 的 .app 本身即启动单元，无需快捷方式
   try {
-    const exePath = process.execPath;
-    if (/\\Temp\\/i.test(exePath)) return;   // portable SFX 解压路径每次不同，建了也是死链
+    // 原始 exe 路径：portable 运行时由 SFX 注入；直接跑 win-unpacked 时回退 process.execPath
+    const origExe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
+    const origDir = process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+    if (/\\Temp\\/i.test(origExe) && !process.env.PORTABLE_EXECUTABLE_FILE) return; // 无原始路径可指则跳过
     const desktop = app.getPath('desktop');
     const lnk = path.join(desktop, 'WittyBird.lnk');
     const legacyLnk = path.join(desktop, 'WittyBird待机宠物.lnk');   // 旧版中文命名，升级时清理
@@ -404,12 +408,12 @@ function ensureDesktopShortcut() {
     const q = s => s.replace(/'/g, "''");    // PowerShell 单引号转义
     const ps = `$ws = New-Object -ComObject WScript.Shell;` +
       ` $s = $ws.CreateShortcut('${q(lnk)}');` +
-      ` $s.TargetPath = '${q(exePath)}';` +
-      ` $s.WorkingDirectory = '${q(path.dirname(exePath))}';` +
+      ` $s.TargetPath = '${q(origExe)}';` +
+      ` $s.WorkingDirectory = '${q(origDir)}';` +
       ` $s.Save()`;
     spawn('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps],
       { windowsHide: true, stdio: 'ignore' });
-    console.log('[setup] desktop shortcut created:', lnk);
+    console.log('[setup] desktop shortcut created:', lnk, '->', origExe);
   } catch (e) { console.error('[setup] shortcut failed:', e.message); }  // 失败不影响主功能
 }
 
