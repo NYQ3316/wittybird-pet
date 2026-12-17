@@ -37,7 +37,11 @@ body[data-mode="right"] #stage { transform: translateY(640px) rotate(-90deg); }
   border-radius: 14px;
   padding: 6px 12px;
   box-shadow: 0 2px 8px rgba(0,0,0,.16);
-  max-width: 240px;
+  /* width:max-content 必须显式声明：absolute 元素只设 left 时，
+     浏览器按「窗口宽 - left」收缩气泡（ellipsis 又允许无限收缩），
+     越靠右的鸟可用宽度越小 -> role4 气泡被压到 ~140px 台词截断（实测根因） */
+  width: max-content;
+  max-width: 280px;               /* 最长 19 字台词单行 228px 完整放下，不再被「…」截断 */
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -56,12 +60,15 @@ body[data-mode="right"] #stage { transform: translateY(640px) rotate(-90deg); }
 .wb-bubble__text {
   font-family: "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
   font-size: 12px; font-weight: 500; line-height: 1.5; letter-spacing: .02em; color: #2B2B33;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+  /* 单行省略替代老式 -webkit-box 双行截断：后者在 flex 容器里宽度收缩计算异常，
+     会把气泡压窄导致台词显示不全（实测 role4 气泡被压到 ~110px） */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* 朝下尾巴（原版，h/feishu 态） */
+/* 朝下尾巴（原版，h/feishu 态）：气泡以说话鸟为中心（translateX(-50%)），
+   尾巴恒用 CSS 居中指向鸟头——不再依赖 JS 测宽（rAF 读 offsetWidth 有时序竞态） */
 .wb-bubble__tail {
   position: absolute;
-  left: var(--tail-x, 40px);
+  left: 50%; margin-left: -5px;
   bottom: -4.5px;
   width: 10px; height: 10px;
   transform: rotate(45deg);
@@ -191,19 +198,23 @@ function showBubble(p) {
   el.appendChild(dot);
   el.appendChild(txt);
   el.appendChild(tail);
+  el.style.width = 'max-content';   // inline 兜底：absolute+left 的 shrink-to-fit 会按可用宽度压缩气泡
   document.getElementById('bubble-layer').appendChild(el);
   requestAnimationFrame(() => {
-    const w = el.offsetWidth;
-    if (!side) {
-      // 尾巴 x = 鸟中心相对气泡左缘的偏移（气泡以鸟为中心 → 即半宽），钳制 [10, 宽-18]
-      el.style.setProperty('--tail-x', Math.max(10, Math.min(w - 18, w / 2)) + 'px');
-    } else {
+    if (side) {
       // --anchor-y 钳制（精确公式）：半高+8 ≤ y ≤ 窗口高-半高-8
       const half = el.offsetHeight / 2, H = window.innerHeight;
       const y0 = parseFloat(el.style.getPropertyValue('--anchor-y')) || H / 2;
       const y = Math.max(half + 8, Math.min(H - half - 8, y0));
       el.style.setProperty('--anchor-y', y + 'px');
     }
+    // 调试：打印气泡真实几何（交付前移除）
+    const rect = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    console.log('[bubble][dom] rect=' + Math.round(rect.left) + ',' + Math.round(rect.top) +
+      ' w=' + Math.round(rect.width) + ' h=' + Math.round(rect.height) +
+      ' anchorX=' + el.style.getPropertyValue('--anchor-x') +
+      ' transform=' + cs.transform + ' maxW=' + cs.maxWidth + ' left=' + cs.left + ' width=' + cs.width);
   });
 }
 function leaveBubble() {

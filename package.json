@@ -15,7 +15,7 @@
     "appId": "com.wittybird.pet",
     "productName": "WittyBird",
     "icon": "build/icon.png",
-    "artifactName": "WittyBirdv1.15_${os}.${ext}",
+    "artifactName": "WittyBirdv1.16_${os}.${ext}",
     "files": [
       "main.js",
       "index.html",
@@ -26,7 +26,7 @@
       "icon": "build/icon.png"
     },
     "portable": {
-      "artifactName": "WittyBirdv1.15.exe"
+      "artifactName": "WittyBirdv1.16.exe"
     },
     "mac": {
       "target": [

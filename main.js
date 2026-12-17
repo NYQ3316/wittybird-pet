@@ -1,6 +1,6 @@
 // 桌面宠物主进程：严格照搬 PAGE-19 原 HTML 的渲染参数，透明窗口、鼠标穿透
 // 跨平台：Windows 走 koffi/Win32；macOS 走 osascript（辅助功能）查询飞书窗口，层级跟随降级为不置顶
-const { app, BrowserWindow, screen, globalShortcut, Notification } = require('electron');
+const { app, BrowserWindow, screen, globalShortcut, Notification, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -341,7 +341,7 @@ function restoreBaseBounds() {
 }
 
 // 触发一轮气泡：默认随机鸟 + 洗牌袋台词，扩窗 -> 注入 DOM -> 停留 -> 出场 320ms -> 清理缩回
-// opts: { line?: string, duration?: number, force?: boolean }
+// opts: { line?: string, duration?: number, force?: boolean, bird?: number }
 //   line/duration 供固定文案场景（每日打卡提醒）；force=true 时打断当前气泡强制重播
 async function triggerBubble(opts = {}) {
   if (bubbleSession) {
@@ -356,7 +356,7 @@ async function triggerBubble(opts = {}) {
   if (mode === 'feishu' && !feishuRect()) return;     // 飞书最小化/关闭 -> 跳过本轮
   if (!mainWin.isVisible()) return;                   // 宠物不可见 -> 跳过本轮
 
-  const bird = pickBird();
+  const bird = opts.bird !== undefined ? (lastBubbleBird = opts.bird) : pickBird();
   const line = opts.line || drawLine();               // 指定文案优先（打卡提醒），否则洗牌袋
   const showMs = Math.max(1000, opts.duration || SHOW_MS);
   const s = { timers: [] };
@@ -375,10 +375,11 @@ async function triggerBubble(opts = {}) {
     color: BIRD_COLORS[bird],
     text: line,
     variant: compact ? 'wb-bubble--compact' : '',
-    ax: Math.min(520, Math.max(120, BIRD_X[bird])),   // 鸟中心 x 钳制 [120,520]
+    // 鸟中心 x 钳制 [140,500]：气泡最宽 264px（最长台词单行），中心在此范围内保证不出窗口
+    ax: Math.min(500, Math.max(140, BIRD_X[bird])),
   };
   mainWin.webContents.executeJavaScript(`showBubble(${JSON.stringify(payload)})`)
-    .then(() => console.log('[bubble] showBubble injected ok, text =', payload.text))
+    .then(() => console.log('[bubble] showBubble injected ok, payload =', JSON.stringify(payload)))
     .catch(e => console.error('[bubble] showBubble FAILED:', e.message));
 
   s.timers.push(setTimeout(() => {
@@ -434,7 +435,9 @@ function createWindow() {
     webPreferences: { nodeIntegration: false, contextIsolation: true },
   });
   mainWin.setTitle(PET_TITLE);          // 无边框窗口不显示标题，仅用于 Win32 查找句柄
-  mainWin.loadFile(path.join(__dirname, 'index.html'));
+  mainWin.loadFile(path.join(__dirname, 'index.html'), {
+    query: { t: String(Date.now()) },   // 时间戳绕开 file:// 缓存：改了页面代码重启必须生效（实测踩坑）
+  });
   mainWin.setIgnoreMouseEvents(true);   // 鼠标穿透
   mainWin.webContents.on('did-finish-load', () => {
     // 按当前模式写渲染层朝向（不能写死 'h'：applyMode 在页面加载完成前排队的 executeJavaScript
@@ -444,8 +447,9 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (IS_MAC && app.dock) app.dock.hide();   // macOS：不在 Dock 显示图标（与 Win 侧 skipTaskbar 对齐）
+  await session.defaultSession.clearCache(); // file:// 页面会命中 Chromium 磁盘缓存，清掉保证改版即生效（实测踩坑）
   createWindow();
   ensureDesktopShortcut();                    // 首次运行建桌面快捷方式（不做开机自启）
   applyMode(mainWin);   // 应用初始模式
