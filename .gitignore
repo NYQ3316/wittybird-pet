@@ -1,0 +1,7 @@
+node_modules/
+dist/
+mac-build-kit/
+verify/
+*.log
+grab_pet_window.py
+verify_bubble.py

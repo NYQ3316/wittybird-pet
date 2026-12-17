@@ -1,0 +1,47 @@
+{
+  "name": "wittybird-desktop-pet",
+  "version": "1.0.0",
+  "description": "跳跃答题体感游戏 - 四角色魔性待机桌面宠物",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.wittybird.pet",
+    "productName": "WittyBird待机宠物",
+    "icon": "build/icon.png",
+    "artifactName": "WittyBirdv1.13_${os}.${ext}",
+    "files": [
+      "main.js",
+      "index.html",
+      "frames/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": ["x64", "arm64"]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.utilities"
+    }
+  },
+  "dependencies": {
+    "koffi": "^3.5.0"
+  }
+}

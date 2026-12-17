@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>__WittyBirdPet__</title>
+<style>
+/* 原 PAGE-19 参数原样照搬：舞台1280缩放0.5，角色正方形等比、x等间距、SCALE微调。
+   竖版 = 整条 640x64 横幅旋转90°贴侧边，鸟的布局参数一个不动，只转容器。 */
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+#stage {
+  position: absolute;
+  width: 640px; height: 64px;      /* 横幅原始尺寸，横竖两版都用这一套布局 */
+  left: 0; top: 0;
+  transform-origin: 0 0;
+}
+/* 竖版旋转由主进程写的 data-mode 决定（两个竖态窗口尺寸相同，宽高比分不出左右）：
+   贴左 rotate(90deg)  -> 舞台旋转后占 x∈[-64,0]，translateX(64) 移进窗口，鸟头朝右
+   贴右 rotate(-90deg) -> 舞台旋转后占 y∈[-640,0]，translateY(640) 移进窗口，鸟头朝左 */
+body[data-mode="left"] #stage  { transform: translateX(64px) rotate(90deg); }
+body[data-mode="right"] #stage { transform: translateY(640px) rotate(-90deg); }
+.bird { position: absolute; user-select: none; -webkit-user-drag: none; }
+
+/* ===================== 整点台词气泡（Phase 1 基类 + v1.1 冻结版 + 修订#1） ===================== */
+#bubble-layer {
+  position: absolute;
+  left: 0; top: 0;
+  width: 100%; height: 100%;
+  pointer-events: none;        /* 穿透保障 */
+}
+.wb-bubble {
+  position: absolute;
+  left: var(--anchor-x, 50%);
+  bottom: 74px;
+  transform: translateX(-50%);
+  background: rgba(255,255,255,.92);
+  border: 1px solid rgba(43,43,51,.14);
+  border-radius: 14px;
+  padding: 6px 12px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.16);
+  max-width: 240px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 10;
+  --bubble-bg: rgba(255,255,255,.92);
+  --bubble-border: rgba(43,43,51,.14);
+  animation: wb-bubble-in .28s cubic-bezier(.33,1.2,.68,1) both;
+}
+.wb-bubble.is-leaving { animation: wb-bubble-out .32s cubic-bezier(.4,0,.7,.2) both; }
+.wb-bubble__dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--bird-color, #F7A831);
+  flex: 0 0 auto;
+}
+.wb-bubble__text {
+  font-family: "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  font-size: 12px; font-weight: 500; line-height: 1.5; letter-spacing: .02em; color: #2B2B33;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+/* 朝下尾巴（原版，h/feishu 态） */
+.wb-bubble__tail {
+  position: absolute;
+  left: var(--tail-x, 40px);
+  bottom: -4.5px;
+  width: 10px; height: 10px;
+  transform: rotate(45deg);
+  background: var(--bubble-bg);
+  border-right: 1px solid var(--bubble-border);
+  border-bottom: 1px solid var(--bubble-border);
+  z-index: 1;
+}
+
+/* —— v1.1：left/right 态定位（气泡挂在 bubble-layer，正立、不参与舞台旋转） —— */
+.wb-bubble--h { top: var(--anchor-y, 50%); bottom: auto; }
+body[data-mode="left"]  .wb-bubble--h { left: 74px; }    /* 鸟带 64 + 间隙 10（拍板值） */
+body[data-mode="right"] .wb-bubble--h { left: auto; right: 74px; }
+.wb-bubble--h .wb-bubble__tail { bottom: auto; }
+.wb-bubble__tail--left {         /* left 态：气泡左侧，尖朝左 */
+  left: -4.5px; right: auto;
+  top: calc(50% - 5px);
+  border-left: 1px solid var(--bubble-border);
+  border-bottom: 1px solid var(--bubble-border);
+}
+.wb-bubble__tail--right {        /* right 态：气泡右侧，尖朝右 */
+  right: -4.5px; left: auto;
+  top: calc(50% - 5px);
+  border-top: 1px solid var(--bubble-border);
+  border-right: 1px solid var(--bubble-border);
+}
+.wb-bubble__tail--up {           /* 保留定义，按裁定1不调用 */
+  top: -4.5px; bottom: auto;
+  left: var(--tail-x, 40px);
+  border-top: 1px solid var(--bubble-border);
+  border-left: 1px solid var(--bubble-border);
+}
+
+/* left/right 态专用 keyframes（修订#1：translateX 方向变量，烤入 translateY(-50%) 居中锚点） */
+@keyframes wb-bubble-in-y {
+  from { opacity: 0; transform: translateY(-50%) translateX(var(--bubble-in-dx, 6px))  scale(.96); }
+  to   { opacity: 1; transform: translateY(-50%) translateX(0) scale(1); }
+}
+@keyframes wb-bubble-out-y {
+  from { opacity: 1; transform: translateY(-50%) translateX(0) scale(1); }
+  to   { opacity: 0; transform: translateY(-50%) translateX(var(--bubble-out-dx, -6px)) scale(.98); }
+}
+body[data-mode="left"]  .wb-bubble--h,
+body[data-mode="right"] .wb-bubble--h { animation-name: wb-bubble-in-y; }
+body[data-mode="left"]  .wb-bubble--h.is-leaving,
+body[data-mode="right"] .wb-bubble--h.is-leaving { animation-name: wb-bubble-out-y; }
+
+/* feishu-top 越顶降级单行压缩变体（总高恰好 32px） */
+.wb-bubble--compact {
+  max-width: 200px;
+  padding: 6px 10px;
+  border-radius: 12px;
+}
+.wb-bubble--compact .wb-bubble__text {
+  -webkit-line-clamp: 1;
+  white-space: nowrap;
+}
+
+/* —— 裁定2：扩窗后鸟带位移，保证屏幕上鸟带纹丝不动 ——
+   h/feishu：窗口向上扩 86（越顶降级时 = 实际扩出高-64），#stage 下移同量；
+   right 态：窗口右缘不动、向左扩 256 → #stage 右移 256px 使鸟带保持贴屏幕右缘
+  （left 态窗口左缘不动、向右扩，鸟带本来就贴左缘，无需位移） */
+body[data-mode="h"][data-expanded]     #stage { top: var(--stage-shift, 86px); }
+body[data-mode="right"][data-expanded] #stage { left: 256px; }
+/* 裁定2 几何：气泡底 = 鸟头顶（鸟带顶+TOP_OFFSET 6px）上方 10px
+   = 距扩窗底 68px（h/feishu 扩窗后鸟带顶在 shift 处，150-shift+6-10 恒为 68） */
+body[data-expanded] .wb-bubble:not(.wb-bubble--h) { bottom: 68px; }
+
+/* Phase 1 原版 keyframes（h/feishu 态，transform 保留 translateX(-50%)） */
+@keyframes wb-bubble-in { from { opacity:0; transform:translateX(-50%) translateY(8px) scale(.96);} to { opacity:1; transform:translateX(-50%) translateY(0) scale(1);} }
+@keyframes wb-bubble-out { from { opacity:1; transform:translateX(-50%) translateY(0) scale(1);} to { opacity:0; transform:translateX(-50%) translateY(-6px) scale(.98);} }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="bubble-layer"></div><!-- 整点台词气泡挂载点：#stage 的兄弟节点，不参与任何 rotate/translate -->
+<script>
+const F = 0.5;                        // 舞台缩放 1280 -> 640
+const SCALE = [1, .97, 1, .94];       // 原 HTML 四角色缩放系数（不动）
+const BASE_SIZE = 162.4;              // 原 HTML 角色方框尺寸（不动）
+const STAGE_X = [256, 512, 768, 1024]; // 原 HTML: x=1280/(count+1)*(i+1)，四席等距（不动）
+const FPS = 12, FRAME_COUNT = 12;
+const SRC = 'frames';                 // 原始 256x256 序列帧
+const TOP_OFFSET = 6;                 // Y轴下移让头顶完整
+
+const stage = document.getElementById('stage');
+const birds = SCALE.map((s, i) => {
+  const img = new Image();
+  img.className = 'bird';
+  img.style.width = img.style.height = `${BASE_SIZE * s * F}px`;
+  const center = STAGE_X[i] * F, half = BASE_SIZE * s * F / 2;
+  img.style.left = `${center - half}px`;   // X按四席等距（横幅原始排布，不动）
+  img.style.top = `${TOP_OFFSET}px`;       // Y固定下移6px（不动）
+  stage.appendChild(img);
+  return img;
+});
+
+// 朝向由主进程通过 body.dataset.mode 控制（'h'/'left'/'right'），渲染层不自行判断
+
+// ===================== 整点台词气泡（主进程 executeJavaScript 调用） =====================
+function showBubble(p) {
+  hideBubbleNow();
+  const side = p.mode === 'left' || p.mode === 'right';
+  const el = document.createElement('div');
+  el.className = 'wb-bubble' + (side ? ' wb-bubble--h' : '') + (p.variant ? ' ' + p.variant : '');
+  el.style.setProperty('--bird-color', p.color);
+  if (side) {
+    // --anchor-y 对准说话鸟头部中心（鸟在旋转舞台内，getBoundingClientRect 已含旋转结果）
+    const r = birds[p.bird].getBoundingClientRect();
+    el.style.setProperty('--anchor-y', (r.top + r.height * 0.25) + 'px');
+    if (p.mode === 'left') {   // 修订#1：从鸟方向(-x)浮现、向外(+x)飘走；right 态用默认值
+      el.style.setProperty('--bubble-in-dx', '-6px');
+      el.style.setProperty('--bubble-out-dx', '6px');
+    }
+  } else {
+    // h/feishu 态：--anchor-x = 说话鸟中心 x（主进程已按 [120,520] 钳制）
+    el.style.setProperty('--anchor-x', p.ax + 'px');
+  }
+  const dot = document.createElement('span');
+  dot.className = 'wb-bubble__dot';
+  const txt = document.createElement('span');
+  txt.className = 'wb-bubble__text';
+  txt.textContent = p.text;
+  const tail = document.createElement('span');
+  tail.className = 'wb-bubble__tail' + (p.mode === 'left' ? ' wb-bubble__tail--left'
+                 : p.mode === 'right' ? ' wb-bubble__tail--right' : '');
+  el.appendChild(dot);
+  el.appendChild(txt);
+  el.appendChild(tail);
+  document.getElementById('bubble-layer').appendChild(el);
+  requestAnimationFrame(() => {
+    const w = el.offsetWidth;
+    if (!side) {
+      // 尾巴 x = 鸟中心相对气泡左缘的偏移（气泡以鸟为中心 → 即半宽），钳制 [10, 宽-18]
+      el.style.setProperty('--tail-x', Math.max(10, Math.min(w - 18, w / 2)) + 'px');
+    } else {
+      // --anchor-y 钳制（精确公式）：半高+8 ≤ y ≤ 窗口高-半高-8
+      const half = el.offsetHeight / 2, H = window.innerHeight;
+      const y0 = parseFloat(el.style.getPropertyValue('--anchor-y')) || H / 2;
+      const y = Math.max(half + 8, Math.min(H - half - 8, y0));
+      el.style.setProperty('--anchor-y', y + 'px');
+    }
+  });
+}
+function leaveBubble() {
+  const b = document.querySelector('.wb-bubble');
+  if (b) b.classList.add('is-leaving');
+}
+function hideBubbleNow() {
+  // 全量移除（querySelector 只清第一个，异常残留会越积越多导致「重复显示多个」）
+  document.querySelectorAll('.wb-bubble').forEach(b => b.remove());
+}
+// 裁定2：扩窗标记 + 鸟带位移量（扩窗时主进程调用，缩回时撤除复位）
+function setBubbleExpanded(on, shift) {
+  if (on) {
+    document.body.dataset.expanded = '1';
+    document.body.style.setProperty('--stage-shift', (shift || 86) + 'px');
+  } else {
+    document.body.removeAttribute('data-expanded');
+    document.body.style.removeProperty('--stage-shift');
+  }
+}
+
+// 预解码避免首帧闪烁
+const preload = [];
+for (let r = 1; r <= 4; r++) for (let f = 0; f < FRAME_COUNT; f++) {
+  const im = new Image(); im.src = `${SRC}/role${r}_${String(f).padStart(2, '0')}.png`; preload.push(im);
+}
+
+let frame = 0;
+birds.forEach((img, i) => { img.src = `${SRC}/role${i + 1}_00.png`; });
+setInterval(() => {
+  frame = (frame + 1) % FRAME_COUNT;
+  const n = String(frame).padStart(2, '0');
+  birds.forEach((img, i) => { img.src = `${SRC}/role${i + 1}_${n}.png`; });
+}, 1000 / FPS);
+</script>
+</body>
+</html>
