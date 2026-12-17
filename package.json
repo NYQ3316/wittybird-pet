@@ -31,13 +31,18 @@
     "mac": {
       "target": [
         {
-          "target": "zip",
+          "target": "dmg",
           "arch": ["x64", "arm64"]
         }
       ],
       "icon": "build/icon.png",
       "category": "public.app-category.utilities"
-    }
+    },
+    "dmg": {
+      "artifactName": "WittyBirdv1.17_mac.dmg",
+      "title": "WittyBird v1.17"
+    },
+    "afterPack": "scripts/adhoc-sign.js"
   },
   "dependencies": {
     "koffi": "^3.5.0"
