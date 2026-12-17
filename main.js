@@ -617,18 +617,21 @@ async function checkForUpdate() {
     fs.writeFileSync(bat, [
       '@echo off',
       ':loop',
-      `tasklist /FI "IMAGENAME eq ${exeName}" | find /I "${exeName}" >nul`,
+      // findstr 用 Windows 原生（find 会因 PATH 优先级解析成 GNU find 报错）
+      `tasklist /FI "IMAGENAME eq ${exeName}" | C:\\Windows\\System32\\findstr.exe /I "${exeName}" >nul`,
       // 延时用 ping 不用 timeout：detached 环境无控制台 stdin，timeout 必报错致 errorlevel 恒非零死循环（实测踩坑）
       'if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto loop)',
-      `copy /y "${path.basename(tmp)}" "${exeName}" >nul`,
-      `del /f /q "${path.basename(tmp)}" >nul 2>&1`,
-      'start "" "' + exeName + '"',
-      'del /f /q "' + path.basename(bat) + '" >nul 2>&1',
+      // 全部绝对路径：bat 的 cwd 不可靠（spawn cwd 与执行环境差异实测导致 copy 静默失败）
+      `copy /y "${tmp}" "${origFile}" >nul`,
+      `del /f /q "${tmp}" >nul 2>&1`,
+      `start "" "${origFile}"`,
+      `del /f /q "${bat}" >nul 2>&1`,
     ].join('\r\n'));
     updateState = 'done';
     updLog('update.bat written, quitting to hand over');
     new Notification({ title: 'WittyBird 待机宠物', body: '更新完成，正在重启应用…', silent: true }).show();
-    spawn('cmd', ['/c', `"${bat}"`], { detached: true, windowsHide: true, stdio: 'ignore', cwd: origDir }).unref();
+    // cmd /c 传参不再包内层引号：Node spawn 会给带引号参数再包一层导致 cmd 解析错乱，bat 从未执行（实测踩坑）
+    spawn('cmd', ['/c', bat], { detached: true, windowsHide: true, stdio: 'ignore', cwd: origDir }).unref();
     setTimeout(() => app.quit(), 500);
   } catch (e) {
     updateState = 'idle';
