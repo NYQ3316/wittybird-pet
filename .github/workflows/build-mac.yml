@@ -17,5 +17,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: WittyBird-mac
-          path: dist/*.zip
+          path: dist/*.dmg
           retention-days: 30
