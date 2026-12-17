@@ -13,9 +13,9 @@
   },
   "build": {
     "appId": "com.wittybird.pet",
-    "productName": "WittyBird待机宠物",
+    "productName": "WittyBird",
     "icon": "build/icon.png",
-    "artifactName": "WittyBirdv1.13_${os}.${ext}",
+    "artifactName": "WittyBirdv1.14_${os}.${ext}",
     "files": [
       "main.js",
       "index.html",

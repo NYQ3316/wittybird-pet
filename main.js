@@ -389,6 +389,7 @@ async function triggerBubble(opts = {}) {
 }
 
 // 便携版增强：首次运行在桌面创建快捷方式（指向当前 exe，图标随 exe），方便下次双击启动
+// 命名规范：应用统一叫 WittyBird（exe / 桌面图标 / mac .app 同名），包名才带版本（WittyBirdv1.xx）
 // 注意：不做开机自启（用户指定）；exe 需放在固定目录——portable 临时解压路径（Temp）不稳定则跳过
 function ensureDesktopShortcut() {
   if (!IS_WIN) return;    // macOS 的 .app 本身即启动单元，无需快捷方式
@@ -396,7 +397,9 @@ function ensureDesktopShortcut() {
     const exePath = process.execPath;
     if (/\\Temp\\/i.test(exePath)) return;   // portable SFX 解压路径每次不同，建了也是死链
     const desktop = app.getPath('desktop');
-    const lnk = path.join(desktop, 'WittyBird待机宠物.lnk');
+    const lnk = path.join(desktop, 'WittyBird.lnk');
+    const legacyLnk = path.join(desktop, 'WittyBird待机宠物.lnk');   // 旧版中文命名，升级时清理
+    if (fs.existsSync(legacyLnk)) { fs.unlinkSync(legacyLnk); console.log('[setup] removed legacy shortcut:', legacyLnk); }
     if (fs.existsSync(lnk)) return;          // 已有则不再创建
     const q = s => s.replace(/'/g, "''");    // PowerShell 单引号转义
     const ps = `$ws = New-Object -ComObject WScript.Shell;` +
