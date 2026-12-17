@@ -18,6 +18,16 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 版本驱动产物名带三段 semver（WittyBirdv1.19.0.exe），按命名规范去掉尾部 .0
+      - name: Rename artifact to spec
+        shell: pwsh
+        run: |
+          Set-Location dist
+          Get-ChildItem "WittyBirdv*.0.exe" | ForEach-Object {
+            $new = $_.Name -replace '\.0\.exe$', '.exe'
+            Move-Item $_.Name $new -Force
+            Write-Host "renamed $($_.Name) -> $new"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: WittyBird-win
@@ -31,6 +41,10 @@ jobs:
         with:
           node-version: '20'
       - run: npm install
+      # arm64 runner 的 npm 会按 cpu 字段过滤掉 koffi 的 x64 平台包，双架构打包缺件
+      # -> 强制补装 darwin-x64 平台包（asarUnpack 后 koffi 整树落盘，按 arch 走对应包）
+      - name: Install missing koffi darwin-x64 platform package
+        run: npm install @koromix/koffi-darwin-x64 --force --no-save
       - name: Build .app dirs (ad-hoc signed via afterPack)
         run: npx electron-builder --mac --publish never
         env:
@@ -39,9 +53,9 @@ jobs:
       # 手工 hdiutil create 直接出 dmg（一步成型）：electron-builder 的 dmg target
       # 需要 attach/detach 循环，在 GitHub mac runner 上 detach 长期被占导致必然失败
       - name: Create dmg (arm64, Apple Silicon)
-        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac-arm64/WittyBird.app" -ov -format UDZO "dist/WittyBirdv${GITHUB_REF_NAME}_mac_arm64.dmg"
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac-arm64/WittyBird.app" -ov -format UDZO "dist/WittyBird${GITHUB_REF_NAME}_mac_arm64.dmg"
       - name: Create dmg (x64, Intel)
-        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac/WittyBird.app" -ov -format UDZO "dist/WittyBirdv${GITHUB_REF_NAME}_mac_x64.dmg"
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac/WittyBird.app" -ov -format UDZO "dist/WittyBird${GITHUB_REF_NAME}_mac_x64.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: WittyBird-mac
