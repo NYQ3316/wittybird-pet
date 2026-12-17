@@ -59,4 +59,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --title "WittyBird $GITHUB_REF_NAME" --notes "自动更新发布：Windows 版下载 exe 双击即用；Mac 版下载对应架构 dmg。" --latest dist/WittyBird-win/*.exe dist/WittyBird-mac/*.dmg
+          gh release create "$GITHUB_REF_NAME" -R NYQ3316/wittybird-pet --title "WittyBird $GITHUB_REF_NAME" --notes "自动更新发布：Windows 版下载 exe 双击即用；Mac 版下载对应架构 dmg。" --latest dist/WittyBird-win/*.exe dist/WittyBird-mac/*.dmg
