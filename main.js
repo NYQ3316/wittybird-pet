@@ -618,7 +618,8 @@ async function checkForUpdate() {
       '@echo off',
       ':loop',
       `tasklist /FI "IMAGENAME eq ${exeName}" | find /I "${exeName}" >nul`,
-      'if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto loop)',
+      // 延时用 ping 不用 timeout：detached 环境无控制台 stdin，timeout 必报错致 errorlevel 恒非零死循环（实测踩坑）
+      'if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto loop)',
       `copy /y "${path.basename(tmp)}" "${exeName}" >nul`,
       `del /f /q "${path.basename(tmp)}" >nul 2>&1`,
       'start "" "' + exeName + '"',
