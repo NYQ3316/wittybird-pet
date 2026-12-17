@@ -544,6 +544,15 @@ const UPDATE_CHECK_FIRST_MS = 10000;        // 启动 10s 首查
 const UPDATE_CHECK_INTERVAL_MS = 4 * 3600 * 1000;  // 之后每 4h
 let updateState = 'idle';                   // idle | downloading | done（更新期间不再并发检查）
 
+// 更新日志落文件（打包版无 stdout，排障需要）：写原始 exe 同目录 update.log
+function updLog(msg) {
+  try {
+    const dir = path.dirname(process.env.PORTABLE_EXECUTABLE_FILE || process.execPath);
+    fs.appendFileSync(path.join(dir, 'update.log'),
+      new Date().toISOString().slice(11, 19) + ' ' + msg + '\n');
+  } catch (e) { /* 日志失败不影响主流程 */ }
+}
+
 function cmpVer(a, b) {                     // '1.18'/'1.18.0' 归一化三段比较
   const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
   const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -555,40 +564,64 @@ function cmpVer(a, b) {                     // '1.18'/'1.18.0' 归一化三段�
 }
 
 async function checkForUpdate() {
-  if (!IS_WIN) return;                                      // mac 侧自动替换另做，首版跳过
+  updLog('check start, state=' + updateState + ' ver=' + app.getVersion());
+  if (!IS_WIN) { updLog('skip: not win'); return; }
   const origFile = process.env.PORTABLE_EXECUTABLE_FILE;
-  if (!origFile || !fs.existsSync(origFile)) return;        // 仅 portable 环境；源码版跳过
-  if (updateState !== 'idle') return;
+  if (!origFile || !fs.existsSync(origFile)) { updLog('skip: no portable origFile, env=' + (origFile || '(unset)')); return; }
+  if (updateState !== 'idle') { updLog('skip: state=' + updateState); return; }
   try {
+    updLog('fetching latest release info');
     const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
       headers: { 'User-Agent': 'WittyBird-Pet' },
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) return;                                    // 网络异常静默跳过，下轮再试
+    updLog('latest res.ok=' + res.ok + ' status=' + res.status);
+    if (!res.ok) return;
     const rel = await res.json();
     const latest = String(rel.tag_name || '').replace(/^v/, '');
+    updLog('latest tag=' + latest + ' cmp=' + cmpVer(latest, app.getVersion()));
     if (!latest || cmpVer(latest, app.getVersion()) <= 0) return;   // 无新版
     const asset = (rel.assets || []).find(a => /^WittyBirdv.*\.exe$/i.test(a.name));
-    if (!asset) return;
+    if (!asset) { updLog('skip: no exe asset'); return; }
     updateState = 'downloading';
-    console.log('[update] new version', latest, '->', asset.name);
+    updLog('downloading ' + asset.name + ' (' + Math.round(asset.size / 1048576) + 'MB) id=' + asset.id);
     new Notification({ title: 'WittyBird 待机宠物', body: `发现新版本 v${latest}，正在后台下载更新…`, silent: true }).show();
 
     const origDir = path.dirname(origFile);
     const tmp = origFile + '.update-tmp';
-    const dl = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'WittyBird-Pet' } });
+    // 下载走 api.github.com 资产端点（与版本检查同域）：部分网络环境对 github.com 的
+    // releases 下载域不稳定（实测直连 443 反复被断），API 端点匿名 + octet-stream 可用
+    const dl = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/assets/${asset.id}`, {
+      headers: { 'User-Agent': 'WittyBird-Pet', Accept: 'application/octet-stream' },
+    });
+    updLog('download res.ok=' + dl.ok + ' status=' + dl.status);
     if (!dl.ok) { updateState = 'idle'; return; }
-    await pipeline(dl.body, fs.createWriteStream(tmp));     // 流式下载
+    // 按 Content-Length 字节校验的确定性下载：某些 CDN 传完数据后不关连接，
+    // pipeline 会永久挂起等流结束（实测 93MB 后冻结，替换永不执行）——够量即完成
+    const expected = Number(dl.headers.get('content-length') || 0);
+    const chunks = [];
+    let got = 0, lastTick = Date.now();
+    for await (const chunk of dl.body) {
+      chunks.push(chunk);
+      got += chunk.length;
+      lastTick = Date.now();
+      if (expected && got >= expected) break;   // 够量即停，不等连接关闭
+      if (Date.now() - lastTick > 60000) break; // 60s 无新数据兜底退出
+    }
+    if (expected && got < expected) throw new Error(`incomplete download ${got}/${expected}`);
+    fs.writeFileSync(tmp, Buffer.concat(chunks));
+    updLog(`downloaded ${Math.round(got / 1048576)}MB, replacing`);
     fs.renameSync(tmp, origFile);                           // 同卷 rename，原子替换
     updateState = 'done';
+    updLog('replaced ok, restarting in 2s');
     new Notification({ title: 'WittyBird 待机宠物', body: '更新完成，正在重启应用…', silent: true }).show();
-    console.log('[update] replaced in place, restarting app');
     // 延迟 2s 启动新版：等当前实例退出释放单实例锁；运行中的是 Temp 副本，原始文件可即时覆盖
     spawn('cmd', ['/c', `timeout /t 2 /nobreak >nul & start "" "${origFile}"`],
       { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
     setTimeout(() => app.quit(), 800);
   } catch (e) {
     updateState = 'idle';
+    updLog('FAILED: ' + e.message);
     console.error('[update] failed:', e.message);           // 失败静默，下轮重试；残留 .update-tmp 下轮覆盖
   }
 }
