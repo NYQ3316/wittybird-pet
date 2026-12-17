@@ -4,6 +4,7 @@ const { app, BrowserWindow, screen, globalShortcut, Notification, session } = re
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
+const { pipeline } = require('stream/promises');
 const koffi = require('koffi');
 const IS_WIN = process.platform === 'win32';
 const IS_MAC = process.platform === 'darwin';
@@ -527,7 +528,70 @@ app.whenReady().then(async () => {
   if (process.env.WB_CHECKIN_DEMO === '1') {
     setTimeout(() => { console.log('[bubble] checkin demo trigger'); triggerBubble({ line: CHECKIN_LINE, duration: CHECKIN_MS, force: true }); }, 8000);
   }
+  // 线上自动更新：启动 10s 首查，之后每 4h（固定开启，portable 环境专属）
+  setTimeout(() => checkForUpdate(), UPDATE_CHECK_FIRST_MS);
+  setInterval(() => checkForUpdate(), UPDATE_CHECK_INTERVAL_MS);
 });
+
+// ===================== 线上自动更新（固定开启，portable 环境专属） =====================
+// 发布源：GitHub Releases（NYQ3316/wittybird-pet），tag 即版本（如 v1.18），asset 由 CI 自动上传
+// 流程：检查（启动 10s + 每 4h）-> 比对 tag 与当前版本 -> 后台下载新 exe
+//      -> 原子替换原始 exe（portable 运行的是 Temp 解压副本，原始文件未被占用，可直接覆盖）
+//      -> cmd 延迟 2s 启动新版（等当前实例退出释放单实例锁）
+// 源码开发环境（无 PORTABLE_EXECUTABLE_FILE）不启用，避免覆盖 electron.exe
+const UPDATE_REPO = 'NYQ3316/wittybird-pet';
+const UPDATE_CHECK_FIRST_MS = 10000;        // 启动 10s 首查
+const UPDATE_CHECK_INTERVAL_MS = 4 * 3600 * 1000;  // 之后每 4h
+let updateState = 'idle';                   // idle | downloading | done（更新期间不再并发检查）
+
+function cmpVer(a, b) {                     // '1.18'/'1.18.0' 归一化三段比较
+  const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+async function checkForUpdate() {
+  if (!IS_WIN) return;                                      // mac 侧自动替换另做，首版跳过
+  const origFile = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!origFile || !fs.existsSync(origFile)) return;        // 仅 portable 环境；源码版跳过
+  if (updateState !== 'idle') return;
+  try {
+    const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+      headers: { 'User-Agent': 'WittyBird-Pet' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) return;                                    // 网络异常静默跳过，下轮再试
+    const rel = await res.json();
+    const latest = String(rel.tag_name || '').replace(/^v/, '');
+    if (!latest || cmpVer(latest, app.getVersion()) <= 0) return;   // 无新版
+    const asset = (rel.assets || []).find(a => /^WittyBirdv.*\.exe$/i.test(a.name));
+    if (!asset) return;
+    updateState = 'downloading';
+    console.log('[update] new version', latest, '->', asset.name);
+    new Notification({ title: 'WittyBird 待机宠物', body: `发现新版本 v${latest}，正在后台下载更新…`, silent: true }).show();
+
+    const origDir = path.dirname(origFile);
+    const tmp = origFile + '.update-tmp';
+    const dl = await fetch(asset.browser_download_url, { headers: { 'User-Agent': 'WittyBird-Pet' } });
+    if (!dl.ok) { updateState = 'idle'; return; }
+    await pipeline(dl.body, fs.createWriteStream(tmp));     // 流式下载
+    fs.renameSync(tmp, origFile);                           // 同卷 rename，原子替换
+    updateState = 'done';
+    new Notification({ title: 'WittyBird 待机宠物', body: '更新完成，正在重启应用…', silent: true }).show();
+    console.log('[update] replaced in place, restarting app');
+    // 延迟 2s 启动新版：等当前实例退出释放单实例锁；运行中的是 Temp 副本，原始文件可即时覆盖
+    spawn('cmd', ['/c', `timeout /t 2 /nobreak >nul & start "" "${origFile}"`],
+      { detached: true, windowsHide: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 800);
+  } catch (e) {
+    updateState = 'idle';
+    console.error('[update] failed:', e.message);           // 失败静默，下轮重试；残留 .update-tmp 下轮覆盖
+  }
+}
 
 // 退出时清理定时器和全局快捷键
 app.on('will-quit', () => {

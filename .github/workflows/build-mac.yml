@@ -1,7 +1,29 @@
-name: build-mac
-on: [push, workflow_dispatch]
+name: build
+on:
+  push:
+    branches: [ 'main' ]
+    tags: [ 'v*' ]
+permissions:
+  contents: write          # tag 触发时发布 Release 需要
 jobs:
-  build:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install
+      - run: npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WittyBird-win
+          path: dist/*.exe
+          retention-days: 30
+  build-mac:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,11 +39,24 @@ jobs:
       # 手工 hdiutil create 直接出 dmg（一步成型）：electron-builder 的 dmg target
       # 需要 attach/detach 循环，在 GitHub mac runner 上 detach 长期被占导致必然失败
       - name: Create dmg (arm64, Apple Silicon)
-        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac-arm64/WittyBird.app" -ov -format UDZO "dist/WittyBirdv1.17_mac_arm64.dmg"
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac-arm64/WittyBird.app" -ov -format UDZO "dist/WittyBirdv${GITHUB_REF_NAME}_mac_arm64.dmg"
       - name: Create dmg (x64, Intel)
-        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac/WittyBird.app" -ov -format UDZO "dist/WittyBirdv1.17_mac_x64.dmg"
+        run: hdiutil create -volname "WittyBird" -srcfolder "dist/mac/WittyBird.app" -ov -format UDZO "dist/WittyBirdv${GITHUB_REF_NAME}_mac_x64.dmg"
       - uses: actions/upload-artifact@v4
         with:
           name: WittyBird-mac
           path: dist/*.dmg
           retention-days: 30
+  release:
+    needs: [build-win, build-mac]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "WittyBird $GITHUB_REF_NAME" --notes "自动更新发布：Windows 版下载 exe 双击即用；Mac 版下载对应架构 dmg。" --latest dist/WittyBird-win/*.exe dist/WittyBird-mac/*.dmg
